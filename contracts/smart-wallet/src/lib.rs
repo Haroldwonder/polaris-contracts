@@ -187,34 +187,7 @@ pub enum Error {
     OriginMismatch = 5,
     TypeMismatch = 6,
     InvalidPublicKey = 7,
-    NoGuardians = 8,
-    InvalidGuardianConfig = 9,
-    NotAGuardian = 10,
-    DuplicateApprover = 11,
-    InsufficientApprovals = 12,
-    NoPendingRecovery = 13,
-    RecoveryNotReady = 14,
-    /// `authenticator_data[0..32]` (the rpIdHash) differs from the
-    /// `sha256(rpId)` pinned at `init` (WebAuthn §7.2 step 13).
-    RpIdMismatch = 15,
-    /// Flags byte lacks UP or UV (WebAuthn §7.2 steps 14–15).
-    UserNotVerified = 16,
-    /// `authenticator_data` is shorter than the 37-byte fixed prefix.
-    AuthenticatorDataTooShort = 17,
-}
-
-/// rpIdHash (32) ‖ flags (1) ‖ signCount (4).
-const AUTH_DATA_FIXED_LEN: usize = 37;
-const FLAG_UP: u8 = 0x01;
-const FLAG_UV: u8 = 0x04;
-
-/// Copies the first `out.len()` bytes of `bytes` into `out`; `None` if
-/// `bytes` is shorter than that.
-fn read_prefix(bytes: &Bytes, out: &mut [u8]) -> Option<()> {
-    for (i, slot) in out.iter_mut().enumerate() {
-        *slot = bytes.get(i as u32)?;
-    }
-    Some(())
+    CrossOriginNotAllowed = 8,
 }
 
 #[contract]
@@ -454,6 +427,16 @@ pub struct Signature {
     pub authenticator_data: Bytes,
     pub client_data_json: Bytes,
     pub signature: BytesN<64>,
+}
+
+#[derive(serde::Deserialize)]
+struct ClientDataJson<'a> {
+    #[serde(rename = "type")]
+    type_: &'a str,
+    challenge: &'a str,
+    origin: &'a str,
+    #[serde(rename = "crossOrigin", default)]
+    cross_origin: bool,
 }
 
 #[contractimpl]
