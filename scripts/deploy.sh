@@ -88,6 +88,42 @@ if [[ ! -f "$WASM" ]]; then
   exit 1
 fi
 
+# Confirm the RPC endpoint actually serves the network we were asked for,
+# before anything is uploaded or written to deployments/<network>.json.
+# Two ways this goes wrong without the check:
+#   - The stellar CLI's built-in `mainnet` has no RPC URL (SDF runs no
+#     public mainnet RPC), so a mainnet deploy fails with an opaque
+#     "Invalid URL" error.
+#   - STELLAR_RPC_URL + STELLAR_NETWORK_PASSPHRASE in the environment
+#     silently override --network, so leftover testnet values would deploy
+#     to testnet and record the result as mainnet.
+# See docs/mainnet-rpc.md for which provider to use.
+case "$NETWORK" in
+  testnet)   EXPECTED_PASSPHRASE="Test SDF Network ; September 2015" ;;
+  mainnet)   EXPECTED_PASSPHRASE="Public Global Stellar Network ; September 2015" ;;
+  futurenet) EXPECTED_PASSPHRASE="Test SDF Future Network ; October 2022" ;;
+  local)     EXPECTED_PASSPHRASE="Standalone Network ; February 2017" ;;
+esac
+
+if ! NETWORK_INFO="$(stellar network info --network "$CLI_NETWORK" --output json)"; then
+  echo "error: could not query the RPC endpoint for '$NETWORK'" >&2
+  if [[ "$NETWORK" == "mainnet" ]]; then
+    echo "  SDF runs no public mainnet RPC. Set STELLAR_RPC_URL and" >&2
+    echo "  STELLAR_NETWORK_PASSPHRASE (plus STELLAR_RPC_HEADERS for a keyed" >&2
+    echo "  provider), or 'stellar network add' one. See docs/mainnet-rpc.md." >&2
+  fi
+  exit 1
+fi
+SERVED_PASSPHRASE="$(jq -r '.passphrase // empty' <<<"$NETWORK_INFO")"
+if [[ "$SERVED_PASSPHRASE" != "$EXPECTED_PASSPHRASE" ]]; then
+  echo "error: the RPC endpoint does not serve '$NETWORK'" >&2
+  echo "  expected passphrase: $EXPECTED_PASSPHRASE" >&2
+  echo "  endpoint serves:     ${SERVED_PASSPHRASE:-<none reported>}" >&2
+  echo "  check STELLAR_RPC_URL / STELLAR_NETWORK_PASSPHRASE in your environment" >&2
+  exit 1
+fi
+echo "rpc ok: endpoint serves '$NETWORK'"
+
 mkdir -p "$DEPLOYMENTS_DIR"
 
 # The factory's constructor pins the wasm every wallet it deploys will run,
