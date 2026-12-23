@@ -5,6 +5,9 @@ use super::*;
 use soroban_sdk::testutils::{Address as _, Ledger};
 use soroban_sdk::{symbol_short, token, Address, Env, Symbol};
 
+mod test_freezyyy_expiry_gate;
+mod test_freezyyy_redeem_dust;
+
 /// Wire-format payload matching pyth-lazer-stellar-sdk's parser: magic(4) +
 /// timestamp(8, LE µs) + channel(1) + num_feeds(1) + [feed_id(4) +
 /// num_props(1) + properties...]. We only encode price(0), exponent(4), and

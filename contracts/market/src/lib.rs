@@ -148,8 +148,7 @@ pub enum Error {
     MarketSettledOrCancelled = 9,
     /// `buy`/`sell` after `expiry` on a market that is still `Open`, i.e.
     /// waiting for `settle`/`settle_via_reflector` (or, past the grace
-    /// period, `cancel`). `split`/`merge` stay available until it is
-    /// finalized. Was `TradingClosed` before #58 (same code, `10`).
+    /// period, `cancel`). Also returned by `split`/`merge` after `expiry`. Was `TradingClosed` before #58 (same code, `10`).
     ///
     /// Not to be confused with `MarketSettledOrCancelled`, where the
     /// market is already finalized.
@@ -1035,6 +1034,9 @@ impl PolarisMarket {
         if m.status != MarketStatus::Open {
             return Err(Error::MarketSettledOrCancelled);
         }
+        if env.ledger().timestamp() >= m.expiry {
+            return Err(Error::MarketExpiredAwaitingSettlement);
+        }
         if amount <= 0 {
             return Err(Error::InvalidAmount);
         }
@@ -1063,6 +1065,9 @@ impl PolarisMarket {
         let mut m = load_market(&env)?;
         if m.status != MarketStatus::Open {
             return Err(Error::MarketSettledOrCancelled);
+        }
+        if env.ledger().timestamp() >= m.expiry {
+            return Err(Error::MarketExpiredAwaitingSettlement);
         }
         if amount <= 0 {
             return Err(Error::InvalidAmount);
@@ -1518,6 +1523,12 @@ impl PolarisMarket {
     }
 
     /// Redeem `user`'s position after resolution or cancellation.
+    ///
+    /// Known, accepted dust (#6): in the `Cancelled` branch the payout is
+    /// `(by + bn) / 2` with floor division, so an odd `by + bn` strands 1
+    /// stroop per redemption in the contract. `total_supply` is reduced by
+    /// the payout, so the stranded stroop is never owed to anyone and never
+    /// causes insolvency; there is deliberately no sweep entrypoint.
     pub fn redeem(env: Env, user: Address) -> Result<i128, Error> {
         user.require_auth();
         let mut m = load_market(&env)?;

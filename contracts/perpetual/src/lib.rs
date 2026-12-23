@@ -1051,6 +1051,10 @@ impl PolarisPerpetual {
     /// double-count against the single `total_supply`'s worth of real
     /// collateral. Paying 0.5 each is the only per-holder formula
     /// guaranteed solvent regardless of trading history.
+    ///
+    /// Known, accepted dust (#6): `(by + bn) / 2` floors, so an odd `by + bn`
+    /// strands 1 stroop per redemption in the contract. It is never owed to
+    /// anyone and cannot cause insolvency; there is no sweep entrypoint.
     pub fn redeem(env: Env, user: Address) -> Result<i128, Error> {
         user.require_auth();
         let mut m = load_market(&env)?;
