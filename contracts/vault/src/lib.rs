@@ -32,6 +32,11 @@ const ADMIN_PROPOSAL_TTL_SECS: u64 = 7 * 24 * 60 * 60;
 /// Gives users a reaction window (e.g. to withdraw) before the authority moves.
 const ADMIN_ROTATION_DELAY_SECS: u64 = 24 * 60 * 60;
 
+const EVENT_MARKET_SEEDED: Symbol = symbol_short!("mkt_seed");
+
+/// Persistent-storage TTL policy, matching `docs/storage.md`.
+const BUMP_THRESHOLD: u32 = 500_000;
+const BUMP_TO: u32 = 535_680;
 
 #[contracterror]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -157,6 +162,35 @@ impl Vault {
         env.storage().instance().set(&STORAGE_KEY_BALANCE, &balance);
         touch(&env);
         Ok(())
+    }
+
+    /// Moves `amount` of seed liquidity to `market_id` and records that this
+    /// vault is funding it. Unlike `withdraw`, the market is named explicitly,
+    /// so the vault's on-chain record of deployed capital stays accurate.
+    pub fn seed_market(env: Env, admin: Address, market_id: Address, amount: i128) -> Result<(), Error> {
+        let stored: Address = env.storage().instance().get(&STORAGE_KEY_ADMIN).unwrap();
+        if admin != stored {
+            return Err(Error::Unauthorized);
+        }
+        admin.require_auth();
+        let token_id: Address = env.storage().instance().get(&STORAGE_KEY_TOKEN).unwrap();
+        token::Client::new(&env, &token_id).transfer(&env.current_contract_address(), &market_id, &amount);
+        let balance = Self::get_balance(env.clone()) - amount;
+        env.storage().instance().set(&STORAGE_KEY_BALANCE, &balance);
+
+        let key = (STORAGE_KEY_MARKETS, market_id.clone());
+        env.storage().persistent().set(&key, &true);
+        env.storage().persistent().extend_ttl(&key, BUMP_THRESHOLD, BUMP_TO);
+
+        env.events().publish((EVENT_MARKET_SEEDED, market_id), amount);
+        Ok(())
+    }
+
+    pub fn is_market_seeded(env: Env, market_id: Address) -> bool {
+        env.storage()
+            .persistent()
+            .get(&(STORAGE_KEY_MARKETS, market_id))
+            .unwrap_or(false)
     }
 
     pub fn propose_admin(env: Env, current_admin: Address, new_admin: Address) -> Result<(), Error> {
