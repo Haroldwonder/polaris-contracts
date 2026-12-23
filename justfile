@@ -57,4 +57,5 @@ verify-deployment network:
     scripts/verify-deployment.sh {{network}}
 
 # Everything CI runs.
-ci: fmt-check test build-wasm-logs hashes
+ci: fmt-check build-wasm-logs hashes
+    POLARIS_REQUIRE_SPEC_CHECK=1 just test

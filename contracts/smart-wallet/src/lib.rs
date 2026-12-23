@@ -144,7 +144,8 @@ use soroban_sdk::{
     Env, Symbol, Vec,
 };
 
-mod base64_url;
+#[doc(hidden)]
+pub mod base64_url;
 
 #[cfg(test)]
 mod test;
