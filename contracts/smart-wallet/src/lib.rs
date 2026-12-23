@@ -192,6 +192,27 @@ pub enum Error {
     InsufficientApprovals = 12,
     NoPendingRecovery = 13,
     RecoveryNotReady = 14,
+    /// `authenticator_data[0..32]` (the rpIdHash) differs from the
+    /// `sha256(rpId)` pinned at `init` (WebAuthn §7.2 step 13).
+    RpIdMismatch = 15,
+    /// Flags byte lacks UP or UV (WebAuthn §7.2 steps 14–15).
+    UserNotVerified = 16,
+    /// `authenticator_data` is shorter than the 37-byte fixed prefix.
+    AuthenticatorDataTooShort = 17,
+}
+
+/// rpIdHash (32) ‖ flags (1) ‖ signCount (4).
+const AUTH_DATA_FIXED_LEN: usize = 37;
+const FLAG_UP: u8 = 0x01;
+const FLAG_UV: u8 = 0x04;
+
+/// Copies the first `out.len()` bytes of `bytes` into `out`; `None` if
+/// `bytes` is shorter than that.
+fn read_prefix(bytes: &Bytes, out: &mut [u8]) -> Option<()> {
+    for (i, slot) in out.iter_mut().enumerate() {
+        *slot = bytes.get(i as u32)?;
+    }
+    Some(())
 }
 
 #[contract]
@@ -209,6 +230,11 @@ impl SmartWallet {
     /// see `__check_auth`'s doc comment for why this can't be a
     /// `deploy()`-time caller parameter instead.
     ///
+    /// `rp_id_hash` is `sha256(rpId)` for the relying party `origin` belongs
+    /// to (for `https://host[:port]`, the rpId is `host`). The factory derives
+    /// it from its pinned origin. It is compared against the first 32 bytes
+    /// of every assertion's `authenticator_data` (`RpIdMismatch` otherwise).
+    ///
     /// The key must be an *uncompressed* SEC1 point, i.e. its first byte
     /// must be `0x04`; anything else (compressed `0x02`/`0x03`, hybrid
     /// `0x06`/`0x07`, or garbage) is rejected with `InvalidPublicKey`.
@@ -219,7 +245,12 @@ impl SmartWallet {
     /// passes this check but is not on the curve simply can never produce a
     /// valid signature, so it can only brick its own wallet — never
     /// authorize anything.
-    pub fn init(env: Env, public_key: BytesN<65>, origin: Bytes) -> Result<(), Error> {
+    pub fn init(
+        env: Env,
+        public_key: BytesN<65>,
+        origin: Bytes,
+        rp_id_hash: BytesN<32>,
+    ) -> Result<(), Error> {
         if env.storage().instance().has(&STORAGE_KEY_PK) {
             return Err(Error::AlreadyInitialized);
         }
@@ -432,6 +463,78 @@ struct ClientDataJson<'a> {
 
 #[contractimpl]
 impl CustomAccountInterface for SmartWallet {
+    type Signature = Signature;
+    type Error = Error;
 
+    /// Verifies a WebAuthn `webauthn.get` assertion against the key, origin
+    /// and rpId pinned at `init`. Checks run cheapest-first and all typed
+    /// checks run before the signature, so every rejection except a bad
+    /// signature is deterministic. `_auth_contexts` is ignored (see the
+    /// module doc: no per-call policy is enforced yet).
+    fn __check_auth(
+        env: Env,
+        signature_payload: Hash<32>,
+        signature: Signature,
+        _auth_contexts: Vec<Context>,
+    ) -> Result<(), Error> {
+        touch(&env);
+        let public_key: BytesN<65> = env
+            .storage()
+            .instance()
+            .get(&STORAGE_KEY_PK)
+            .ok_or(Error::NotInitialized)?;
+        let origin: Bytes = env
+            .storage()
+            .instance()
+            .get(&STORAGE_KEY_ORIGIN)
+            .ok_or(Error::NotInitialized)?;
+        let rp_id_hash: BytesN<32> = env
+            .storage()
+            .instance()
+            .get(&STORAGE_KEY_RP_ID_HASH)
+            .ok_or(Error::NotInitialized)?;
 
-/* … truncated 2794 chars — edit only what you need near the top … */
+        // authenticator_data: rpIdHash(32) ‖ flags(1) ‖ signCount(4).
+        let mut auth_head = [0u8; AUTH_DATA_FIXED_LEN];
+        read_prefix(&signature.authenticator_data, &mut auth_head)
+            .ok_or(Error::AuthenticatorDataTooShort)?;
+        if auth_head[..32] != rp_id_hash.to_array()[..] {
+            return Err(Error::RpIdMismatch);
+        }
+        let flags = auth_head[32];
+        if flags & FLAG_UP == 0 || flags & FLAG_UV == 0 {
+            return Err(Error::UserNotVerified);
+        }
+
+        // client_data_json: parse, then check type / challenge / origin.
+        let cdj_len = signature.client_data_json.len();
+        if cdj_len > MAX_CLIENT_DATA_JSON_LEN {
+            return Err(Error::ClientDataJsonParseError);
+        }
+        let mut cdj_buf = [0u8; MAX_CLIENT_DATA_JSON_LEN as usize];
+        let cdj = &mut cdj_buf[..cdj_len as usize];
+        read_prefix(&signature.client_data_json, cdj).ok_or(Error::ClientDataJsonParseError)?;
+        let (client_data, _) = serde_json_core::from_slice::<ClientDataJson>(cdj)
+            .map_err(|_| Error::ClientDataJsonParseError)?;
+        if client_data.type_ != "webauthn.get" {
+            return Err(Error::TypeMismatch);
+        }
+        let mut expected_challenge = [0u8; base64_url::encoded_len(32)];
+        base64_url::encode(&mut expected_challenge, &signature_payload.to_array());
+        if client_data.challenge.as_bytes() != &expected_challenge[..] {
+            return Err(Error::ChallengeMismatch);
+        }
+        if Bytes::from_slice(&env, client_data.origin.as_bytes()) != origin {
+            return Err(Error::OriginMismatch);
+        }
+
+        // WebAuthn signs authenticator_data ‖ sha256(client_data_json).
+        let cdj_hash = env.crypto().sha256(&signature.client_data_json);
+        let mut signed = signature.authenticator_data.clone();
+        signed.append(&Bytes::from_array(&env, &cdj_hash.to_array()));
+        let digest = env.crypto().sha256(&signed);
+        env.crypto()
+            .secp256r1_verify(&public_key, &digest, &signature.signature);
+        Ok(())
+    }
+}

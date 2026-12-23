@@ -118,14 +118,19 @@ with the next unused number. See `CONTRIBUTING.md`.
 
 | Code | Variant | Meaning | Returned by | Suggested user message |
 | ---: | --- | --- | --- | --- |
-| 1 | `NotInitialized` | Wallet not initialized | any entrypoint before `initialize` | "Wallet is not set up yet." |
-| 2 | `AlreadyInitialized` | `initialize` called twice | `initialize` | "Wallet is already set up." |
-| 3 | `Unauthorized` | Signer not authorized | `execute`, `add_signer`, `remove_signer` | "Not authorized." |
-| 4 | `InvalidSignature` | Signature verification failed | `execute` | "Invalid signature." |
-| 5 | `SignerNotFound` | Signer does not exist | `remove_signer` | "Signer not found." |
-| 6 | `TooManySigners` | Signer set is full | `add_signer` | "Too many signers." |
-| 7 | `InvalidThreshold` | Threshold out of range | `initialize`, `set_threshold` | "Invalid signature threshold." |
-| 8 | `ReplayDetected` | Nonce already used | `execute` | "Transaction already submitted." |
+| 1 | `NotInitialized` | Wallet not initialized | any entrypoint before `init`, `__check_auth` | "Wallet is not set up yet." |
+| 2 | `AlreadyInitialized` | `init` called twice | `init` | "Wallet is already set up." |
+| 3 | `ChallengeMismatch` | `clientDataJSON.challenge` is not `base64url(signature_payload)` | `__check_auth` | "Signature does not match this transaction." |
+| 4 | `ClientDataJsonParseError` | `clientDataJSON` malformed, over 1024 bytes, or missing/non-string `type`, `challenge`, `origin` | `__check_auth` | "Invalid signature." |
+| 5 | `OriginMismatch` | `clientDataJSON.origin` is not the pinned origin | `__check_auth` | "Signed from an unexpected site." |
+| 6 | `TypeMismatch` | `clientDataJSON.type` is not `webauthn.get` | `__check_auth` | "Invalid signature." |
+| 7 | `InvalidPublicKey` | Public key is not an uncompressed SEC1 point (`0x04` prefix) | `init` | "Invalid passkey." |
+| 8 | `RpIdMismatch` | `authenticator_data[0..32]` (rpIdHash) is not the pinned `sha256(rpId)` | `__check_auth` | "Signed for a different site." |
+| 9 | `UserNotVerified` | Assertion flags lack UP or UV | `__check_auth` | "Please verify your identity and try again." |
+| 10 | `AuthenticatorDataTooShort` | `authenticator_data` shorter than 37 bytes | `__check_auth` | "Invalid signature." |
+
+A failed secp256r1 signature check traps the host rather than returning a
+contract error, so it appears as an invocation abort, not as one of these codes.
 
 ## `polaris-smart-wallet-factory`
 

@@ -257,6 +257,20 @@ fn origin(env: &Env) -> Bytes {
     Bytes::from_slice(env, ORIGIN)
 }
 
+/// The rpIdHash pinned at `init` for these tests. It is the first 32 bytes of
+/// `authenticator_data()`, which every hardcoded vector below signs over, so
+/// the vectors pass the rpIdHash check. The factory's own test covers the
+/// `sha256(origin host)` derivation.
+fn rp_id_hash(env: &Env) -> BytesN<32> {
+    BytesN::from_array(
+        env,
+        &[
+            163, 121, 166, 246, 238, 175, 185, 165, 94, 55, 140, 17, 128, 52, 226, 117, 30, 104,
+            47, 171, 159, 45, 48, 171, 19, 210, 18, 85, 134, 206, 25, 71,
+        ],
+    )
+}
+
 /// Builds a `Signature` from the `known_good_vector` keypair and assertion,
 /// but with `client_data_json` replaced by `json`. The ECDSA signature is
 /// *not* recomputed, so the result is only useful for cases where the
@@ -443,7 +457,7 @@ fn escaped_origin_that_decodes_to_trusted_origin_still_needs_its_own_signature()
     let contract_id = env.register(SmartWallet, ());
     let client = SmartWalletClient::new(&env, &contract_id);
     let (pk, _, signature) = known_good_vector(&env);
-    client.init(&pk, &origin(&env));
+    client.init(&pk, &origin(&env), &rp_id_hash(&env));
 
     let mut escaped = signature.clone();
     escaped.client_data_json = Bytes::from_slice(&env, CDJ_ESCAPES_IN_CHECKED_ORIGIN);
@@ -464,7 +478,7 @@ fn realistic_client_data_json_accepted() {
     let contract_id = env.register(SmartWallet, ());
     let client = SmartWalletClient::new(&env, &contract_id);
     let (pk, _, signature) = realistic_client_data_json_vector(&env);
-    client.init(&pk, &origin(&env));
+    client.init(&pk, &origin(&env), &rp_id_hash(&env));
 
     let result = check_auth(&env, &contract_id, signature);
     assert_eq!(result, Ok(()));
@@ -492,7 +506,7 @@ fn client_data_json_variant_matrix_accepted() {
         let contract_id = env.register(SmartWallet, ());
         let client = SmartWalletClient::new(&env, &contract_id);
         let (pk, _, _) = known_good_vector(&env);
-        client.init(&pk, &origin(&env));
+        client.init(&pk, &origin(&env), &rp_id_hash(&env));
 
         let signature = Signature {
             authenticator_data: authenticator_data(&env),
@@ -513,7 +527,7 @@ fn cross_origin_true_is_not_rejected_on_chain() {
     let contract_id = env.register(SmartWallet, ());
     let client = SmartWalletClient::new(&env, &contract_id);
     let (pk, _, _) = known_good_vector(&env);
-    client.init(&pk, &origin(&env));
+    client.init(&pk, &origin(&env), &rp_id_hash(&env));
 
     let signature = with_client_data_json(&env, CDJ_CROSS_ORIGIN_TRUE);
     let result = check_auth(&env, &contract_id, signature);
@@ -529,7 +543,7 @@ fn escaped_checked_fields_with_wrong_values_rejected() {
     let contract_id = env.register(SmartWallet, ());
     let client = SmartWalletClient::new(&env, &contract_id);
     let (pk, _, _) = known_good_vector(&env);
-    client.init(&pk, &origin(&env));
+    client.init(&pk, &origin(&env), &rp_id_hash(&env));
 
     let signature = with_client_data_json(&env, CDJ_ESCAPED_WRONG_ORIGIN);
     let result = check_auth(&env, &contract_id, signature);
@@ -556,7 +570,7 @@ fn malformed_client_data_json_rejected() {
         let contract_id = env.register(SmartWallet, ());
         let client = SmartWalletClient::new(&env, &contract_id);
         let (pk, _, _) = known_good_vector(&env);
-        client.init(&pk, &origin(&env));
+        client.init(&pk, &origin(&env), &rp_id_hash(&env));
 
         let signature = with_client_data_json(&env, json);
         let result = check_auth(&env, &contract_id, signature);
@@ -584,12 +598,12 @@ fn init_rejects_non_uncompressed_public_key_prefix() {
     for prefix in [0x02u8, 0x03, 0x06, 0x00] {
         bytes[0] = prefix;
         let bad = BytesN::from_array(&env, &bytes);
-        let result = client.try_init(&bad, &origin(&env));
+        let result = client.try_init(&bad, &origin(&env), &rp_id_hash(&env));
         assert_eq!(result, Err(Ok(Error::InvalidPublicKey)));
     }
 
     // Nothing was stored, so a later valid init still succeeds.
-    client.init(&pk, &origin(&env));
+    client.init(&pk, &origin(&env), &rp_id_hash(&env));
     assert_eq!(client.get_public_key(), pk);
 }
 
@@ -600,7 +614,7 @@ fn init_then_valid_assertion_passes_check_auth() {
     let client = SmartWalletClient::new(&env, &contract_id);
 
     let (pk, payload, signature) = known_good_vector(&env);
-    client.init(&pk, &origin(&env));
+    client.init(&pk, &origin(&env), &rp_id_hash(&env));
 
     let result: Result<(), Result<Error, _>> = env.try_invoke_contract_check_auth::<Error>(
         &contract_id,
@@ -618,7 +632,7 @@ fn wrong_challenge_rejected() {
     let client = SmartWalletClient::new(&env, &contract_id);
 
     let (pk, _payload, signature) = known_good_vector(&env);
-    client.init(&pk, &origin(&env));
+    client.init(&pk, &origin(&env), &rp_id_hash(&env));
 
     // The signature is cryptographically valid for *a* challenge — just not
     // this one. The host would only ever ask for this payload if it were
@@ -647,7 +661,7 @@ fn wrong_origin_rejected() {
     // relayed from an untrusted page (e.g. a phishing clone) that somehow
     // obtained a signature over the right challenge anyway.
     let (pk, payload, signature) = known_good_vector(&env);
-    client.init(&pk, &Bytes::from_slice(&env, b"https://evil.example"));
+    client.init(&pk, &Bytes::from_slice(&env, b"https://evil.example"), &rp_id_hash(&env));
 
     let result: Result<(), Result<Error, _>> = env.try_invoke_contract_check_auth::<Error>(
         &contract_id,
@@ -669,7 +683,7 @@ fn wrong_ceremony_type_rejected() {
     // same origin. Models a signature from a different ceremony (e.g. a
     // registration) being replayed against an authentication check.
     let (pk, payload, signature) = wrong_type_vector(&env);
-    client.init(&pk, &origin(&env));
+    client.init(&pk, &origin(&env), &rp_id_hash(&env));
 
     let result: Result<(), Result<Error, _>> = env.try_invoke_contract_check_auth::<Error>(
         &contract_id,
@@ -687,7 +701,7 @@ fn tampered_signature_rejected() {
     let client = SmartWalletClient::new(&env, &contract_id);
 
     let (pk, payload, mut signature) = known_good_vector(&env);
-    client.init(&pk, &origin(&env));
+    client.init(&pk, &origin(&env), &rp_id_hash(&env));
 
     let mut bytes = signature.signature.to_array();
     bytes[0] ^= 0xFF; // flip bits in r — no longer a valid signature over anything
@@ -715,7 +729,7 @@ fn high_s_variant_of_a_valid_signature_rejected() {
     let client = SmartWalletClient::new(&env, &contract_id);
 
     let (pk, payload, signature) = known_good_vector(&env);
-    client.init(&pk, &origin(&env));
+    client.init(&pk, &origin(&env), &rp_id_hash(&env));
 
     // The same bytes, unmodified, are accepted.
     let result: Result<(), Result<Error, _>> = env.try_invoke_contract_check_auth::<Error>(
@@ -794,8 +808,8 @@ fn double_init_rejected() {
     let client = SmartWalletClient::new(&env, &contract_id);
     let (pk, _, _) = known_good_vector(&env);
 
-    client.init(&pk, &origin(&env));
-    let result = client.try_init(&pk, &origin(&env));
+    client.init(&pk, &origin(&env), &rp_id_hash(&env));
+    let result = client.try_init(&pk, &origin(&env), &rp_id_hash(&env));
     assert_eq!(result, Err(Ok(Error::AlreadyInitialized)));
 }
 
@@ -806,7 +820,7 @@ fn get_public_key_returns_stored_key() {
     let client = SmartWalletClient::new(&env, &contract_id);
     let (pk, _, _) = known_good_vector(&env);
 
-    client.init(&pk, &origin(&env));
+    client.init(&pk, &origin(&env), &rp_id_hash(&env));
     assert_eq!(client.get_public_key(), pk);
 }
 
@@ -817,7 +831,7 @@ fn get_origin_returns_stored_origin() {
     let client = SmartWalletClient::new(&env, &contract_id);
     let (pk, _, _) = known_good_vector(&env);
 
-    client.init(&pk, &origin(&env));
+    client.init(&pk, &origin(&env), &rp_id_hash(&env));
     assert_eq!(client.get_origin(), origin(&env));
 }
 
@@ -828,7 +842,7 @@ fn up_flag_cleared_rejected() {
     let client = SmartWalletClient::new(&env, &contract_id);
 
     let (pk, payload, mut signature) = known_good_vector(&env);
-    client.init(&pk, &origin(&env));
+    client.init(&pk, &origin(&env), &rp_id_hash(&env));
 
     // Byte 32 is the flags byte; clear UP (0x01). The signature no longer
     // matches the edited authenticator_data, but the flag check runs before
@@ -860,7 +874,7 @@ fn uv_flag_cleared_rejected() {
     let client = SmartWalletClient::new(&env, &contract_id);
 
     let (pk, payload, mut signature) = known_good_vector(&env);
-    client.init(&pk, &origin(&env));
+    client.init(&pk, &origin(&env), &rp_id_hash(&env));
 
     // UV (0x04) is mandatory: a presence-only assertion would downgrade the
     // Face ID / Touch ID promise this wallet makes.
@@ -891,7 +905,7 @@ fn short_authenticator_data_rejected() {
     let client = SmartWalletClient::new(&env, &contract_id);
 
     let (pk, payload, mut signature) = known_good_vector(&env);
-    client.init(&pk, &origin(&env));
+    client.init(&pk, &origin(&env), &rp_id_hash(&env));
 
     // 36 bytes: rpIdHash + flags + only 3 of the 4 signCount bytes — no
     // room for a complete fixed prefix, so flags can't be trusted.
@@ -912,4 +926,48 @@ fn short_authenticator_data_rejected() {
         &vec![&env],
     );
     assert_eq!(result, Err(Ok(Error::AuthenticatorDataTooShort)));
+}
+
+#[test]
+fn rp_id_hash_mismatch_rejected() {
+    let env = Env::default();
+    let contract_id = env.register(SmartWallet, ());
+    let client = SmartWalletClient::new(&env, &contract_id);
+
+    let (pk, payload, mut signature) = known_good_vector(&env);
+    client.init(&pk, &origin(&env), &rp_id_hash(&env));
+
+    // Flip the first rpIdHash byte so the assertion claims a different
+    // relying party than the one pinned at init. The check runs before the
+    // signature, so the edited (now unsigned) bytes still give a typed error.
+    let mut data = [0u8; 37];
+    data.copy_from_slice(
+        signature
+            .authenticator_data
+            .slice(0..37)
+            .to_buffer::<37>()
+            .as_slice(),
+    );
+    data[0] ^= 0xff;
+    signature.authenticator_data = Bytes::from_array(&env, &data);
+
+    let result: Result<(), Result<Error, _>> = env.try_invoke_contract_check_auth::<Error>(
+        &contract_id,
+        &payload,
+        signature.into_val(&env),
+        &vec![&env],
+    );
+    assert_eq!(result, Err(Ok(Error::RpIdMismatch)));
+}
+
+#[test]
+fn get_rp_id_hash_returns_pinned_hash() {
+    let env = Env::default();
+    let contract_id = env.register(SmartWallet, ());
+    let client = SmartWalletClient::new(&env, &contract_id);
+
+    let (pk, _, _) = known_good_vector(&env);
+    client.init(&pk, &origin(&env), &rp_id_hash(&env));
+
+    assert_eq!(client.get_rp_id_hash(), rp_id_hash(&env));
 }
