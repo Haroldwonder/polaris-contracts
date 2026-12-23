@@ -92,15 +92,11 @@ use pyth_lazer_stellar_sdk::PythLazerClient;
 use polaris_ctf_math::{
     apply_fee, cpmm_out, cpmm_sell_out, effective_fee_bps as shared_effective_fee_bps, isqrt, reflector_price_to_cents,
     sep40::Sep40Client, to_cents, verify_oracle_corroboration, OracleCheckError, OracleFeedConfig,
-    MAX_STALENESS_SECS,
+    MAX_STALENESS_SECS, MAX_TOLERANCE_BPS,
 };
 
 /// Protocol fee ceiling: 1000 bps = 10%.
 const MAX_FEE_BPS: u32 = 1_000;
-/// Oracle corroboration tolerance ceiling: 1000 bps = 10%. A tolerance at or
-/// above 10_000 bps would accept any divergence at all, silently disabling
-/// the second-oracle cross-check; 0 would reject every price outright.
-const MAX_TOLERANCE_BPS: u32 = 1_000;
 /// Settlement price must be timestamped within this many seconds of expiry.
 ///
 /// Asymmetric on purpose (see the README's settlement section): a print

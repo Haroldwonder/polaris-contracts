@@ -146,6 +146,7 @@ use soroban_sdk::{
 
 #[doc(hidden)]
 pub mod base64_url;
+mod client_data_json;
 
 #[cfg(test)]
 mod test;
@@ -453,14 +454,6 @@ pub struct Signature {
     pub authenticator_data: Bytes,
     pub client_data_json: Bytes,
     pub signature: BytesN<64>,
-}
-
-#[derive(serde::Deserialize)]
-struct ClientDataJson<'a> {
-    #[serde(rename = "type")]
-    type_: &'a str,
-    challenge: &'a str,
-    origin: &'a str,
 }
 
 #[contractimpl]

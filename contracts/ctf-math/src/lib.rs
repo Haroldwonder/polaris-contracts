@@ -27,6 +27,12 @@ pub const BUMP_TO: u32 = 535_680;
 /// Threshold below which a persistent entry is considered due for a bump.
 pub const BUMP_THRESHOLD: u32 = 500_000;
 
+/// Oracle corroboration tolerance ceiling: 1000 bps = 10%. A tolerance at or
+/// above 10_000 bps would accept any divergence at all, silently disabling
+/// the second-oracle cross-check; 0 would reject every price outright.
+/// Shared by market, perpetual and `tools/oracle-config`.
+pub const MAX_TOLERANCE_BPS: u32 = 1_000;
+
 /// Valid `decimals` range for a SEP-40 oracle feed, derived from the
 /// conversion math in [`reflector_price_to_cents`]:
 ///

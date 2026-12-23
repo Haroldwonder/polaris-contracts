@@ -16,5 +16,5 @@ fuzz_target!(|data: &[u8]| {
 
     // Compare against the reference URL-safe (no padding) encoding.
     let reference = URL_SAFE_NO_PAD.encode(data);
-    assert_eq!(&dst[..written], reference.as_bytes());
+    assert_eq!(dst.as_slice(), reference.as_bytes());
 });

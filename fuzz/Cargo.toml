@@ -15,7 +15,9 @@ libfuzzer-sys = "0.4"
 serde_json = "1"
 base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
-serde-json-core = "0.6"
+# Must match contracts/smart-wallet/Cargo.toml: client_data_json.rs compiles
+# the wallet's own parser source (`#[path]`) against this version.
+serde-json-core = { version = "0.6", default-features = false }
 
 [dependencies.polaris-smart-wallet]
 path = "../contracts/smart-wallet"
