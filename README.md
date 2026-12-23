@@ -142,8 +142,10 @@ the trigger for revisiting it are recorded in
   side.
 - **`settle(payload)`** — permissionless once expiry has passed. Verifies
   the Pyth Lazer payload on-chain via `pyth-lazer-stellar-sdk`, reads the
-  configured feed, checks the price is timestamped within ±5 minutes of
-  expiry, and marks the winning side (`>=` strike → YES, inclusive).
+  configured feed, checks the price is timestamped at or before expiry and no
+  more than 5 minutes before it (a post-expiry print is rejected with
+  `FuturePrice`, so the caller can't pick a favourable print after expiry),
+  and marks the winning side (`>=` strike → YES, inclusive).
 - **`settle_via_reflector()`** — a second, payload-free settlement path for
   when no Lazer access is configured at all; see
   [A second settlement path](#a-second-settlement-path-settle_via_reflector)
@@ -489,7 +491,7 @@ real browser assertion.
 
 ### Factory origin format
 
-`initialize(admin, wasm_hash, origin)` pins the relying-party origin every
+`__constructor(admin, wasm_hash, origin)` pins the relying-party origin every
 wallet this factory deploys will accept signatures from, so it must be a
 bare scheme + authority: `https://host[:port]`, or `http://localhost[:port]`
 for local development. No trailing slash, no path, no query/fragment, no
@@ -576,7 +578,7 @@ Fixed by storing an `origin` at `init()` time (alongside the public key,
 same fixed-for-the-wallet's-lifetime treatment) and requiring
 `client_data_json.type == "webauthn.get"` and `.origin == stored_origin` in
 `__check_auth`. `origin` is pinned once at **factory** setup
-(`initialize(admin, wasm_hash, origin)`), not a `deploy()`-time caller
+(`__constructor(admin, wasm_hash, origin)`), not a `deploy()`-time caller
 parameter — `deploy` is deliberately unauthenticated, so a caller-chosen
 origin would let anyone front-run a victim's own deploy call and
 permanently brick their wallet with a wrong origin before they ever use
@@ -620,7 +622,7 @@ address. Nothing on-chain links the two; the mapping is the backend's job.
 | G1 | `C…` (first deployed) | wallet wasm v1 | `https://app.polaris.xyz` |
 | G2 | `C…` (redeployed) | wallet wasm v2 | `https://app.polaris.xyz` |
 
-`initialize(admin, wasm_hash, origin)` is one-time and there is no setter for
+`__constructor(admin, wasm_hash, origin)` runs once, at deploy, and there is no setter for
 either value (see the decision below), so a generation's `(wasm_hash,
 origin)` pair is immutable for that factory's whole life. Changing either
 means deploying a new factory — a new generation — not editing the old one.
@@ -700,7 +702,7 @@ means deploying a new factory — a new generation — not editing the old one.
 
 If a factory's config must change, deploy a new factory and follow the
 migration procedure above. The only admin power over a factory is the
-one-time `initialize`.
+one-time `__constructor`.
 
 ## Wallet policy: what a passkey assertion authorizes
 
@@ -858,12 +860,20 @@ falling through to the permissionless `cancel` liveness backstop if
 Reflector itself is also unavailable/stale/divergent, or the market was
 deployed from a wasm older than this function's existence.
 
+**Which print is read**: the market asks Reflector for SEP-40
+`price(asset, timestamp)` at the last resolution boundary at or before
+`expiry` (`expiry - expiry % resolution()`), not `lastprice`. Reflector keeps
+publishing after expiry, so `lastprice` would be newer than `expiry` within one
+tick and the market could never settle again. A missing print at that boundary
+rejects with `StalePrice`.
+
 **Timestamp bound**: like `settle`, the Reflector price must be timestamped
-within `PRICE_FRESHNESS_WINDOW_SECS` (300s) of `expiry` on *both* sides —
-`price.timestamp + 300 < expiry` rejects with `StalePrice`, and
-`price.timestamp > expiry + 300` rejects with `FuturePrice`. Without the
-upper bound a caller could settle on any post-expiry print during the grace
-window, so the two paths enforce the same window.
+within `PRICE_FRESHNESS_WINDOW_SECS` (300s) of `expiry` — a print older than
+that rejects with `StalePrice`. Because the boundary is never after `expiry`,
+a later print can't be chosen instead, so the upper bound holds by
+construction; `FuturePrice` remains as a defensive check. The window is judged
+against `expiry`, not `now`, so a late `settle_via_reflector` inside the grace
+period still uses the same print.
 
 ## A third oracle: RedStone
 

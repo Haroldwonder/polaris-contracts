@@ -6,9 +6,10 @@
 #   <network>   testnet | mainnet | futurenet | local
 #   <contract>  market | perpetual | vault | smart-wallet-factory | mock-redstone | mock-lazer
 #
-# Built on the stellar CLI. For the factory this performs the full
-# upload -> capture wasm hash -> initialize(admin, wasm_hash, origin)
-# sequence. Results are appended to .contracts[] in deployments/<network>.json
+# Built on the stellar CLI. For the factory this uploads the factory wasm
+# and the smart-wallet wasm it pins, then deploys the factory with
+# constructor args (admin, wasm_hash, origin) in the same transaction.
+# Results are appended to .contracts[] in deployments/<network>.json
 # (schema: scripts/check-deployments.sh); the previous live entry for the same
 # contract is marked with superseded_by.
 #
@@ -89,6 +90,29 @@ fi
 
 mkdir -p "$DEPLOYMENTS_DIR"
 
+# The factory's constructor pins the wasm every wallet it deploys will run,
+# so that hash is the smart-wallet's, not the factory's own. Check its
+# inputs before uploading anything.
+if [[ "$CONTRACT" == "smart-wallet-factory" ]]; then
+  ADMIN="${FACTORY_ADMIN:-$SOURCE}"
+  ORIGIN="${FACTORY_ORIGIN:-}"
+  if [[ -z "$ORIGIN" ]]; then
+    echo "error: FACTORY_ORIGIN must be set (the factory's constructor pins it)" >&2
+    exit 1
+  fi
+  SMART_WALLET_WASM="$WASM_DIR/polaris_smart_wallet.wasm"
+  if [[ ! -f "$SMART_WALLET_WASM" ]]; then
+    echo "error: wasm not found at $SMART_WALLET_WASM (build it first)" >&2
+    exit 1
+  fi
+  echo "uploading smart-wallet wasm (pinned by the factory)..."
+  SMART_WALLET_HASH="$(stellar contract upload \
+    --network "$CLI_NETWORK" \
+    --source "$SOURCE" \
+    --wasm "$SMART_WALLET_WASM")"
+  echo "smart-wallet wasm hash: $SMART_WALLET_HASH"
+fi
+
 # Upload the wasm and capture its hash.
 echo "uploading $CONTRACT wasm..."
 WASM_HASH="$(stellar contract upload \
@@ -97,11 +121,15 @@ WASM_HASH="$(stellar contract upload \
   --wasm "$WASM")"
 echo "wasm hash: $WASM_HASH"
 
-# Constructor arguments, where the contract takes any. mock-redstone's admin
-# is the only account that may call its setters: it must be the account
-# polaris-oracle signs `set_price` with.
+# Constructor arguments, where the contract takes any. The factory is
+# configured atomically with the deploy. mock-redstone's admin is the only
+# account that may call its setters: it must be the account polaris-oracle
+# signs `set_price` with.
 CTOR_ARGS=()
-if [[ "$CONTRACT" == "mock-redstone" ]]; then
+if [[ "$CONTRACT" == "smart-wallet-factory" ]]; then
+  echo "admin=$ADMIN, origin=$ORIGIN"
+  CTOR_ARGS=(-- --admin "$ADMIN" --wasm_hash "$SMART_WALLET_HASH" --origin "$ORIGIN")
+elif [[ "$CONTRACT" == "mock-redstone" ]]; then
   CTOR_ARGS=(-- --admin "${MOCK_REDSTONE_ADMIN:-$SOURCE}")
 fi
 
@@ -115,25 +143,8 @@ CONTRACT_ID="$(stellar contract deploy \
 # Print the ID right away so it's never lost if a later step fails.
 echo "contract id: $CONTRACT_ID"
 
-# Initialize where required.
+# Remaining setup for contracts that still use a separate initialize.
 case "$CONTRACT" in
-  smart-wallet-factory)
-    ADMIN="${FACTORY_ADMIN:-$SOURCE}"
-    ORIGIN="${FACTORY_ORIGIN:-}"
-    if [[ -z "$ORIGIN" ]]; then
-      echo "error: FACTORY_ORIGIN must be set to initialize the factory" >&2
-      exit 1
-    fi
-    echo "initializing factory (admin=$ADMIN, origin=$ORIGIN)..."
-    stellar contract invoke \
-      --network "$CLI_NETWORK" \
-      --source "$SOURCE" \
-      --id "$CONTRACT_ID" \
-      -- initialize \
-      --admin "$ADMIN" \
-      --wasm_hash "$WASM_HASH" \
-      --origin "$ORIGIN"
-    ;;
   market|perpetual|vault)
     echo "note: $CONTRACT deployed; run its initialize via polaris-oracle or manually"
     ;;
