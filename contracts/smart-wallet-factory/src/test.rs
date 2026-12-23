@@ -315,7 +315,7 @@ fn initialize_accepts_well_formed_origins() {
 
 #[test]
 fn initialize_rejects_malformed_origins() {
-    let rejected: [&[u8]; 10] = [
+    let rejected: [&[u8]; 18] = [
         b"",
         b"https://",
         b"https://polaris.xyz/",
@@ -326,6 +326,14 @@ fn initialize_rejects_malformed_origins() {
         b"ftp://polaris.xyz",
         b"polaris.xyz",
         b"https://user@polaris.xyz",
+        b"http://localhost.attacker.com",
+        b"http://localhostevil",
+        b"https://:",
+        b"https://a..b",
+        b"https://host:",
+        b"https://host:1:2",
+        b"https://host:123456",
+        b"https://Polaris.xyz",
     ];
     for origin in rejected {
         let env = Env::default();
@@ -379,7 +387,11 @@ fn deploy_always_uses_the_pinned_wasm_never_a_caller_choice() {
     let pk = sample_pk(&env, 6);
     let client = SmartWalletFactoryClient::new(&env, &factory_id);
     let wallet_address = client.deploy(&pk);
+    assert_eq!(client.resolve(&pk), wallet_address);
 
+    // The wallet at the address the factory reports must be the pinned
+    // smart-wallet implementation: it answers the real interface and is
+    // initialized with the key the caller asked for.
     let stored_pk: BytesN<65> = env.invoke_contract(
         &wallet_address,
         &soroban_sdk::Symbol::new(&env, "get_public_key"),
