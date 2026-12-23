@@ -105,29 +105,34 @@ with the next unused number. See `CONTRIBUTING.md`.
 
 | Code | Variant | Meaning | Returned by | Suggested user message |
 | ---: | --- | --- | --- | --- |
-| 1 | `NotInitialized` | Vault not initialized | any entrypoint before `initialize` | "Vault is not set up yet." |
+| 1 | `NotInitialized` | Vault not initialized | `deposit` | "Vault is not set up yet." |
 | 2 | `AlreadyInitialized` | `initialize` called twice | `initialize` | "Vault is already set up." |
-| 3 | `InvalidAmount` | Deposit/withdraw amount invalid | `deposit`, `withdraw` | "Enter a valid amount." |
-| 4 | `InsufficientShares` | Caller lacks vault shares | `withdraw` | "Insufficient shares." |
-| 5 | `InsufficientBalance` | Vault lacks underlying balance | `withdraw` | "Insufficient balance." |
-| 6 | `Unauthorized` | Caller is not the admin | admin-only entrypoints | "Not authorized." |
-| 7 | `Paused` | Admin paused deposits/withdrawals | `deposit`, `withdraw` | "Vault is paused." |
+| 3 | `Unauthorized` | Caller is not the admin / proposed admin | `withdraw`, `propose_admin`, `cancel_admin_proposal`, `accept_admin` | "Not authorized." |
+| 4 | `NoPendingAdmin` | No admin change is pending | `cancel_admin_proposal`, `accept_admin` | "No admin change is pending." |
+| 5 | `ProposalExpired` | Pending admin proposal has expired | `accept_admin` | "Admin proposal has expired." |
 | 8 | `AdminDelayNotElapsed` | Admin rotation accepted before its timelock ended | `accept_admin` | "The admin change is not ready yet." |
 
 ## `polaris-smart-wallet`
 
 | Code | Variant | Meaning | Returned by | Suggested user message |
 | ---: | --- | --- | --- | --- |
-| 1 | `NotInitialized` | Wallet not initialized | any entrypoint before `init`, `__check_auth` | "Wallet is not set up yet." |
+| 1 | `NotInitialized` | Wallet not initialized | `get_public_key`, `get_origin`, `get_rp_id_hash`, `__check_auth` | "Wallet is not set up yet." |
 | 2 | `AlreadyInitialized` | `init` called twice | `init` | "Wallet is already set up." |
 | 3 | `ChallengeMismatch` | `clientDataJSON.challenge` is not `base64url(signature_payload)` | `__check_auth` | "Signature does not match this transaction." |
 | 4 | `ClientDataJsonParseError` | `clientDataJSON` malformed, over 1024 bytes, or missing/non-string `type`, `challenge`, `origin` | `__check_auth` | "Invalid signature." |
 | 5 | `OriginMismatch` | `clientDataJSON.origin` is not the pinned origin | `__check_auth` | "Signed from an unexpected site." |
 | 6 | `TypeMismatch` | `clientDataJSON.type` is not `webauthn.get` | `__check_auth` | "Invalid signature." |
 | 7 | `InvalidPublicKey` | Public key is not an uncompressed SEC1 point (`0x04` prefix) | `init` | "Invalid passkey." |
-| 8 | `RpIdMismatch` | `authenticator_data[0..32]` (rpIdHash) is not the pinned `sha256(rpId)` | `__check_auth` | "Signed for a different site." |
-| 9 | `UserNotVerified` | Assertion flags lack UP or UV | `__check_auth` | "Please verify your identity and try again." |
-| 10 | `AuthenticatorDataTooShort` | `authenticator_data` shorter than 37 bytes | `__check_auth` | "Invalid signature." |
+| 8 | `NoGuardians` | No guardian set configured | `propose_recovery` | "No recovery guardians are set up." |
+| 9 | `InvalidGuardianConfig` | Guardian list empty, duplicated or threshold invalid | `set_guardians` | "Invalid guardian setup." |
+| 10 | `NotAGuardian` | Approver is not a configured guardian | `propose_recovery` | "Approver is not a guardian." |
+| 11 | `DuplicateApprover` | Same guardian approved twice | `propose_recovery` | "Duplicate approval." |
+| 12 | `InsufficientApprovals` | Guardian approvals below threshold | `propose_recovery` | "Not enough guardian approvals." |
+| 13 | `NoPendingRecovery` | No recovery is pending | `finalize_recovery` | "No recovery is pending." |
+| 14 | `RecoveryNotReady` | Recovery timelock has not elapsed | `finalize_recovery` | "Recovery is not ready yet." |
+| 15 | `RpIdMismatch` | `authenticator_data[0..32]` (rpIdHash) is not the pinned `sha256(rpId)` | `__check_auth` | "Signed for a different site." |
+| 16 | `UserNotVerified` | Assertion flags lack UP or UV | `__check_auth` | "Please verify your identity and try again." |
+| 17 | `AuthenticatorDataTooShort` | `authenticator_data` shorter than 37 bytes | `__check_auth` | "Invalid signature." |
 
 A failed secp256r1 signature check traps the host rather than returning a
 contract error, so it appears as an invocation abort, not as one of these codes.
@@ -136,9 +141,6 @@ contract error, so it appears as an invocation abort, not as one of these codes.
 
 | Code | Variant | Meaning | Returned by | Suggested user message |
 | ---: | --- | --- | --- | --- |
-| 1 | `NotInitialized` | Factory not initialized | any entrypoint before `initialize` | "Factory is not set up yet." |
-| 2 | `AlreadyInitialized` | `initialize` called twice | `initialize` | "Factory is already set up." |
-| 3 | `Unauthorized` | Caller is not the admin | admin-only entrypoints | "Not authorized." |
-| 4 | `InvalidSalt` | Deployment salt already used | `deploy` | "Wallet already exists for this salt." |
-| 5 | `DeployFailed` | Underlying deploy call failed | `deploy` | "Wallet deployment failed." |
-| 6 | `WalletNotFound` | No wallet registered for address | `lookup` | "Wallet not found." |
+| 1 | `AlreadyInitialized` | Retained for ABI stability; the constructor can no longer return it | `initialize` (constructor) | "Factory is already set up." |
+| 2 | `NotInitialized` | Factory not initialized | `deploy`, `get_admin` | "Factory is not set up yet." |
+| 3 | `InvalidOrigin` | Origin is not `https://…` or `http://localhost…` | `initialize` (constructor) | "Invalid wallet origin." |
