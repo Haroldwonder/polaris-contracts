@@ -934,7 +934,7 @@ That design was rejected in two stages before any code was written:
    shipped half-trusted.
 
 **What shipped instead**: no fixed expiry, and continuous exit liquidity
-via the same already-audited `buy`/`sell` mechanics as `contracts/market`
+via the same already-reviewed (not independently audited, see #16) `buy`/`sell` mechanics as `contracts/market`
 — a holder never waits for a terminal event to realize a price move, they
 just `sell()` at the current AMM-implied price, any time.
 
@@ -947,7 +947,7 @@ just `sell()` at the current AMM-implied price, any time.
 - `terminate(admin)` is the admin-gated wind-down safety valve — v1 scope,
   same convention as the vault's own "not fractional LP shares yet." A
   perpetual has no strike price, so `terminate` reuses `contracts/market`'s
-  already-audited `Cancelled`-redemption treatment: every complementary
+  already-reviewed (not independently audited, see #16) `Cancelled`-redemption treatment: every complementary
   YES+NO pair is worth 0.5 collateral each, the only per-holder formula
   guaranteed solvent regardless of trading history.
 

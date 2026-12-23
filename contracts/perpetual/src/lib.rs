@@ -40,7 +40,7 @@
 //!    need its own dedicated adversarial-review round before being trusted.
 //!
 //! **What "perpetual" delivers instead**: no fixed expiry, and continuous
-//! exit liquidity via the already-audited `buy`/`sell` — a holder never
+//! exit liquidity via the already-reviewed (not independently audited, see #16) `buy`/`sell` — a holder never
 //! waits for a terminal event to realize a price move, they just `sell()`
 //! at the current AMM-implied price, any time. The anchor to reality is
 //! organic arbitrage, the same mechanism Polymarket itself (this project's
@@ -59,7 +59,7 @@
 //! open-ended, continuously-traded instrument, not "will X be above Y" —
 //! so at wind-down there's no reference to decide a winner *by*.
 //! `terminate` (admin-gated, v1 scope — see its own doc comment) instead
-//! reuses `polaris-market`'s already-audited `Cancelled`-redemption
+//! reuses `polaris-market`'s already-reviewed (not independently audited, see #16) `Cancelled`-redemption
 //! treatment exactly: every complementary YES+NO pair is worth 0.5
 //! collateral each, the only per-holder formula that's guaranteed solvent
 //! regardless of trading history (see `redeem`'s doc comment for why).
