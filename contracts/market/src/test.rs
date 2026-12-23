@@ -1135,6 +1135,25 @@ fn transfer_to_self_is_a_noop() {
     assert_solvent(&h);
 }
 
+#[test]
+fn transfer_bumps_the_instance_ttl() {
+    let h = setup(1_000_000, 10_000);
+    let alice = Address::generate(&h.env);
+    let bob = Address::generate(&h.env);
+    fund(&h, &alice, 5_000);
+    let client = PolarisMarketClient::new(&h.env, &h.market_id);
+
+    client.split(&alice, &1_000);
+    // Age the instance until its TTL is below the bump threshold, so a
+    // transfer that failed to bump it would leave it below the threshold.
+    let start = h.env.ledger().sequence();
+    h.env.ledger().set_sequence_number(start + BUMP_TO - 1_000);
+    client.transfer(&alice, &bob, &Prediction::Yes, &400);
+
+    let ttl = h.env.storage().instance().get_ttl();
+    assert!(ttl >= BUMP_THRESHOLD, "transfer must bump the instance TTL, got {ttl}");
+}
+
 // ---------- settle ----------
 
 #[test]
@@ -1192,9 +1211,15 @@ fn settle_no_wins_below_strike_and_yes_side_gets_nothing() {
     let m = client.get_market();
     assert_eq!(m.status, MarketStatus::ResolvedNo);
 
-    let res = client.try_redeem(&user);
-    assert_eq!(res, Err(Ok(Error::NothingToRedeem)));
+    // Losing-only holder: one call clears the YES balance and pays nothing.
+    let before = token::Client::new(&h.env, &h.token_id).balance(&user);
+    assert_eq!(client.redeem(&user), 0);
+    assert_eq!(token::Client::new(&h.env, &h.token_id).balance(&user), before);
+    assert_eq!(client.get_position(&user), (0, 0));
     let _ = shares;
+    assert_solvent(&h);
+    // A holder with no shares at all still gets NothingToRedeem.
+    assert_eq!(client.try_redeem(&user), Err(Ok(Error::NothingToRedeem)));
     assert_solvent(&h);
 }
 
