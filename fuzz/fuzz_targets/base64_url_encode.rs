@@ -5,16 +5,18 @@ use base64::Engine;
 use libfuzzer_sys::fuzz_target;
 use polaris_smart_wallet::base64_url;
 
+// Compiled straight from the contract's source: the module is private to
+// `polaris-smart-wallet` and has no dependencies, so this fuzzes the real code
+// without widening the contract's API or building the Soroban SDK.
+#[path = "../../contracts/smart-wallet/src/base64_url.rs"]
+mod base64_url;
+
 fuzz_target!(|data: &[u8]| {
-    // `base64_url::encode` indexes `dst` directly. Size it exactly as the
-    // contract does so any out-of-bounds indexing or panic surfaces here.
+    // Size `dst` exactly as the contract does.
     let mut dst = vec![0u8; base64_url::encoded_len(data.len())];
     base64_url::encode(&mut dst, data);
-    // `encoded_len` rounds up to a padded length; unpadded output is shorter.
-    let written = (data.len() * 4 + 2) / 3;
-    assert!(dst[written..].iter().all(|&b| b == 0));
 
-    // Compare against the reference URL-safe (no padding) encoding.
-    let reference = URL_SAFE_NO_PAD.encode(data);
-    assert_eq!(dst.as_slice(), reference.as_bytes());
+    // Compare all of `dst`, so a wrong `encoded_len` (which leaves trailing
+    // zero bytes) fails as well as a wrong encoding.
+    assert_eq!(dst, URL_SAFE_NO_PAD.encode(data).as_bytes());
 });

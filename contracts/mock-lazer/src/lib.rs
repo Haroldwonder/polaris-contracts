@@ -96,11 +96,11 @@
 
 use soroban_sdk::{contract, contractimpl, Bytes, Env};
 
-/// SHA-256 of the Stellar testnet passphrase
-/// `Test SDF Network ; September 2015` — the only network this mock runs on.
-/// Futurenet and standalone use different passphrases and are deliberately
-/// not accepted (see the module doc).
-pub const TESTNET_NETWORK_ID: [u8; 32] = [
+/// SHA-256 of the Stellar *testnet* network passphrase
+/// (`Test SDF Network ; September 2015`) — the value `Env::ledger().network_id()`
+/// returns on testnet. Futurenet and local/sandbox networks share this same
+/// passphrase, so this one hash covers all three.
+const TESTNET_NETWORK_ID: [u8; 32] = [
     0xce, 0xe0, 0x30, 0x2d, 0x59, 0x84, 0x4d, 0x32, 0xbd, 0xca, 0x91, 0x5c, 0x82, 0x03, 0xdd, 0x44, 0xb3, 0x3f, 0xbb,
     0x7e, 0xdc, 0x19, 0x05, 0x1e, 0xa3, 0x7a, 0xbe, 0xdf, 0x28, 0xec, 0xd4, 0x72,
 ];

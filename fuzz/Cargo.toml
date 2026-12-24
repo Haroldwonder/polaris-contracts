@@ -15,12 +15,13 @@ libfuzzer-sys = "0.4"
 serde_json = "1"
 base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
-# Must match contracts/smart-wallet/Cargo.toml: client_data_json.rs compiles
-# the wallet's own parser source (`#[path]`) against this version.
+# Same version as contracts/smart-wallet, so the target tests the parser the
+# contract actually uses.
 serde-json-core = { version = "0.6", default-features = false }
 
-[dependencies.polaris-smart-wallet]
-path = "../contracts/smart-wallet"
+# Standalone workspace (the standard cargo-fuzz layout): keeps libfuzzer and
+# its nightly-only flags out of the root workspace.
+[workspace]
 
 [[bin]]
 name = "client_data_json"
