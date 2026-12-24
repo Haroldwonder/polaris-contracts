@@ -83,6 +83,7 @@ use soroban_sdk::{
 };
 
 use pyth_lazer_stellar_sdk::PythLazerClient;
+mod events;
 
 // See polaris-ctf-math's module doc: the CPMM/fee-curve math and the
 // Reflector client are shared verbatim with polaris-perpetual now, not
@@ -900,7 +901,7 @@ impl PolarisMarket {
         m.admin.require_auth();
         env.storage().instance().set(&DataKey::Paused, &true);
         touch(&env);
-        env.events().publish((symbol_short!("paused"),), ());
+        events::Paused {}.publish(&env);
         Ok(())
     }
 
@@ -909,7 +910,7 @@ impl PolarisMarket {
         m.admin.require_auth();
         env.storage().instance().set(&DataKey::Paused, &false);
         touch(&env);
-        env.events().publish((symbol_short!("unpaused"),), ());
+        events::Unpaused {}.publish(&env);
         Ok(())
     }
 
@@ -932,24 +933,7 @@ impl PolarisMarket {
             &PendingAdmin { proposed: proposed.clone(), expires_at },
         );
         touch(&env);
-        env.events().publish(
-            (symbol_short!("propose"), current_admin),
-            (proposed, expires_at),
-        );
-        Ok(())
-    }
-
-    /// Withdraw a pending proposal before it is accepted. Admin-only.
-    pub fn cancel_admin_proposal(env: Env, current_admin: Address) -> Result<(), Error> {
-        require_admin(&env, &current_admin)?;
-        let pending: PendingAdmin = env
-            .storage()
-            .instance()
-            .get(&DataKey::PendingAdminProposal)
-            .ok_or(Error::NoPendingAdmin)?;
-        env.storage().instance().remove(&DataKey::PendingAdminProposal);
-        touch(&env);
-        env.events().publish((symbol_short!("prop_canc"), current_admin), pending.proposed);
+        events::Propose { proposed: proposed.clone() }.publish(&env);
         Ok(())
     }
 
@@ -978,7 +962,7 @@ impl PolarisMarket {
         save_market(&env, &m);
         env.storage().instance().remove(&DataKey::PendingAdminProposal);
         touch(&env);
-        env.events().publish((symbol_short!("newadmin"),), new_admin);
+        events::NewAdmin { new_admin }.publish(&env);
         Ok(())
     }
 
@@ -1046,12 +1030,7 @@ impl PolarisMarket {
         credit(&env, Prediction::No, &user, amount);
         m.total_supply += amount;
         save_market(&env, &m);
-        Split {
-            user,
-            amount,
-            total_supply: m.total_supply,
-        }
-        .publish(&env);
+        events::Split { user, amount, total_supply: m.total_supply }.publish(&env);
         Ok(())
     }
 
@@ -1078,12 +1057,7 @@ impl PolarisMarket {
         );
         m.total_supply -= amount;
         save_market(&env, &m);
-        Merge {
-            user,
-            amount,
-            total_supply: m.total_supply,
-        }
-        .publish(&env);
+        events::Merge { user, amount, total_supply: m.total_supply }.publish(&env);
         Ok(())
     }
 
@@ -1130,11 +1104,11 @@ impl PolarisMarket {
         // Leading two fields unchanged, so older positional decoders still
         // work. The appended fee rate and post-trade pools/supply let an
         // indexer show the fee and price without reading `get_market()`.
-        Buy {
+        events::Buy {
             user,
             prediction,
-            collateral_in: collateral_amount,
-            bonus_shares: amount_out,
+            collateral_amount,
+            amount_out,
             fee_bps,
             pool_yes: m.pool_yes,
             pool_no: m.pool_no,
@@ -1185,7 +1159,7 @@ impl PolarisMarket {
         m.total_supply -= collateral_out;
 
         save_market(&env, &m);
-        Sell {
+        events::Sell {
             user,
             prediction,
             shares_in,
@@ -1257,9 +1231,7 @@ impl PolarisMarket {
         }
         debit(&env, prediction, &from, amount)?;
         credit(&env, prediction, &to, amount);
-        touch(&env);
-        env.events()
-            .publish((symbol_short!("xfer"), from, to, prediction), amount);
+        events::Xfer { from, to, prediction, amount }.publish(&env);
         Ok(())
     }
 
@@ -1474,16 +1446,7 @@ impl PolarisMarket {
         m.pool_no = 0;
 
         save_market(env, m);
-        Settle {
-            status: m.status,
-            final_cents,
-            source,
-            price_ts,
-            treasury: m.treasury.clone(),
-            swept_yes,
-            swept_no,
-        }
-        .publish(env);
+        events::Settle { status: m.status, final_cents, source }.publish(env);
     }
 
     /// Permissionless liveness backstop: if nobody ever settles, anyone can
@@ -1509,12 +1472,7 @@ impl PolarisMarket {
         m.status = MarketStatus::Cancelled;
 
         save_market(&env, &m);
-        Cancel {
-            treasury: m.treasury.clone(),
-            swept_yes,
-            swept_no,
-        }
-        .publish(&env);
+        events::Cancel { treasury: m.treasury.clone(), swept_yes, swept_no }.publish(&env);
         Ok(())
     }
 
@@ -1578,17 +1536,14 @@ impl PolarisMarket {
             return Err(Error::NothingToRedeem);
         }
 
-        if payout > 0 {
-            token::Client::new(&env, &m.collateral).transfer(
-                &env.current_contract_address(),
-                &user,
-                &payout,
-            );
-            m.total_supply -= payout;
-            save_market(&env, &m);
-        }
-        env.events()
-            .publish((symbol_short!("redeem"), user), (payout, by, bn, m.total_supply));
+        token::Client::new(&env, &m.collateral).transfer(
+            &env.current_contract_address(),
+            &user,
+            &payout,
+        );
+        m.total_supply -= payout;
+        save_market(&env, &m);
+        events::Redeem { user, payout, by, bn, total_supply: m.total_supply }.publish(&env);
         Ok(payout)
     }
 
